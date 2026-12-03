@@ -9,6 +9,10 @@ export async function GET(request: Request) {
   const code = searchParams.get('code');
   const hash = searchParams.get('token_hash');
 
+  // A URL fragment is visible only to the browser. A redirect without a
+  // fragment preserves it for this same-origin, client-side completion page.
+  if (!code && !hash && !searchParams.has('error')) return go('/auth/complete');
+
   try {
     const client = await createSupabaseServerClient();
     if (code) {

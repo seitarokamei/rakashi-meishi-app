@@ -13,7 +13,12 @@ export async function proxy(request: NextRequest) {
 
   // OAuth and email callbacks exchange a code before a login session exists.
   // API route handlers enforce membership themselves and return HTTP status codes.
-  if (request.nextUrl.pathname.startsWith('/auth/') || request.nextUrl.pathname.startsWith('/api/')) return response;
+  if (request.nextUrl.pathname.startsWith('/auth/')) {
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    return response;
+  }
+  if (request.nextUrl.pathname.startsWith('/api/')) return response;
 
   try {
     const client = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
