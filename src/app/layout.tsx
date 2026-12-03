@@ -1,50 +1,36 @@
-import type { Metadata } from 'next';
-import { Geist, Geist_Mono } from 'next/font/google';
+import type { Metadata, Viewport } from 'next';
+import Link from 'next/link';
+import { ContactRound } from 'lucide-react';
 import './globals.css';
 import { Toaster } from '@/components/ui/sonner';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
 import { SignOutButton } from '@/components/sign-out-button';
 
-const geistSans = Geist({
-  variable: '--font-geist-sans',
-  subsets: ['latin'],
-});
-
-const geistMono = Geist_Mono({
-  variable: '--font-geist-mono',
-  subsets: ['latin'],
-});
-
 export const metadata: Metadata = {
-  title: '名刺管理アプリ',
-  description: '名刺をデジタルで管理するアプリ',
+  title: { default: 'RakAshi 名刺帳', template: '%s | RakAshi 名刺帳' },
+  description: 'RakAshiの共有名刺帳。名刺を撮影して登録し、連絡先を検索できます。',
+  appleWebApp: { capable: true, title: '名刺帳', statusBarStyle: 'default' },
+  icons: { apple: '/apple-touch-icon.png', icon: '/app-icon-192.png' },
+  robots: { index: false, follow: false },
 };
 
-export default async function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export const viewport: Viewport = { themeColor: '#102d32', viewportFit: 'cover' };
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createSupabaseServerClient();
   const { data: { user } } = await supabase.auth.getUser();
-
   return (
-    <html lang="ja" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col">
-        <header className="border-b bg-background sticky top-0 z-10">
-          <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between">
-            <a href="/" className="font-bold text-lg">📇 名刺管理</a>
-            {user && (
-              <div className="flex items-center gap-3">
-                <span className="text-sm text-muted-foreground hidden sm:block">{user.email}</span>
-                <SignOutButton />
-              </div>
-            )}
-          </div>
-        </header>
-        <main className="max-w-6xl mx-auto px-4 py-6 w-full">{children}</main>
-        <Toaster richColors position="top-right" />
-      </body>
-    </html>
+    <html lang="ja"><body>
+      <a href="#content" className="skip-link">本文へ</a>
+      <header className="app-header"><div className="app-header-inner">
+        <Link href="/" aria-label="RakAshi 名刺帳 ホーム" className="brand">
+          <span className="brand-mark"><ContactRound size={22} strokeWidth={1.85} aria-hidden /></span>
+          <span>RakAshi</span><span className="brand-divider" /><span className="brand-product">名刺帳</span>
+        </Link>
+        {user && <div className="account-tools"><span className="account-email">{user.email}</span><SignOutButton /></div>}
+      </div></header>
+      <main id="content" className="app-main">{children}</main>
+      <Toaster richColors position="top-center" />
+    </body></html>
   );
 }

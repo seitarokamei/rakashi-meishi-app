@@ -1,164 +1,110 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
+import { createSupabaseServerClient } from '@/lib/supabase-server';
+import type { OcrResult } from '@/lib/types';
 
 const VISION_API_URL = 'https://vision.googleapis.com/v1/images:annotate';
+const MAX_IMAGE = 3 * 1024 * 1024;
+const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const json = (data: unknown, status = 200) => NextResponse.json(data, {
+  status,
+  headers: { 'Cache-Control': 'no-store' },
+});
 
-export async function POST(req: NextRequest) {
+export async function POST(request: Request) {
   try {
-    const { imageBase64, mediaType } = await req.json();
+    const supabase = await createSupabaseServerClient();
+    const { data: member, error } = await supabase.rpc('is_meishi_member');
+    if (error || member !== true) return json({ error: '利用を許可されたアカウントでログインしてください。' }, 403);
 
-    if (!imageBase64 || !mediaType) {
-      console.error('[ocr] missing imageBase64 or mediaType');
-      return NextResponse.json({ error: '画像データが必要です' }, { status: 400 });
+    const type = request.headers.get('content-type')?.split(';')[0];
+    const legacy = type === 'application/json';
+    if (!legacy && (!type || !allowedTypes.has(type))) {
+      return json({ error: 'JPEG・PNG・WebPの画像を選んでください。' }, 415);
+    }
+    const limit = legacy ? 4 * Math.ceil(MAX_IMAGE / 3) + 1024 : MAX_IMAGE;
+    if (Number(request.headers.get('content-length')) > limit) return json({ error: '画像が大きすぎます。' }, 413);
+
+    const bytes = Buffer.from(await request.arrayBuffer());
+    if (!bytes.length || bytes.length > limit) return json({ error: '画像サイズを確認してください。' }, bytes.length ? 413 : 400);
+    let imageBase64: string;
+    if (legacy) {
+      const payload = JSON.parse(bytes.toString('utf8'));
+      if (!allowedTypes.has(payload?.mediaType) || typeof payload.imageBase64 !== 'string' ||
+          !payload.imageBase64 || payload.imageBase64.length > 4 * Math.ceil(MAX_IMAGE / 3) ||
+          !/^[A-Za-z0-9+/]+={0,2}$/.test(payload.imageBase64)) {
+        return json({ error: '画像データを確認してください。' }, 400);
+      }
+      imageBase64 = payload.imageBase64;
+    } else {
+      imageBase64 = bytes.toString('base64');
     }
 
-    console.log(`[ocr] received image: mediaType=${mediaType}, base64Length=${imageBase64.length}`);
-
-    const apiKey = process.env.GOOGLE_CLOUD_API_KEY;
-    if (!apiKey || apiKey === 'your_google_cloud_api_key_here') {
-      console.error('[ocr] GOOGLE_CLOUD_API_KEY is not set');
-      return NextResponse.json(
-        { error: 'Google Cloud APIキーが設定されていません', detail: 'GOOGLE_CLOUD_API_KEY env var is missing' },
-        { status: 500 },
-      );
+    const key = process.env.GOOGLE_CLOUD_API_KEY;
+    if (!key || key === 'your_google_cloud_api_key_here') {
+      return json({ error: '画像読み取りの設定が完了していません。' }, 503);
     }
-
-    console.log('[ocr] calling Vision API...');
-    const visionRes = await fetch(`${VISION_API_URL}?key=${apiKey}`, {
+    const response = await fetch(VISION_API_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        requests: [
-          {
-            image: { content: imageBase64 },
-            features: [{ type: 'DOCUMENT_TEXT_DETECTION' }],
-          },
-        ],
-      }),
+      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key },
+      signal: AbortSignal.timeout(25000),
+      body: JSON.stringify({ requests: [{
+        image: { content: imageBase64 },
+        features: [{ type: 'DOCUMENT_TEXT_DETECTION' }],
+      }] }),
     });
-
-    if (!visionRes.ok) {
-      const err = await visionRes.json();
-      console.error(`[ocr] Vision API error: status=${visionRes.status}`, JSON.stringify(err));
-      const detail = err?.error?.message ?? JSON.stringify(err);
-      return NextResponse.json(
-        { error: `OCR処理に失敗しました (HTTP ${visionRes.status})`, detail },
-        { status: 500 },
-      );
+    if (!response.ok) return json({ error: '読み取りサービスに接続できませんでした。' }, 502);
+    const payload = (await response.json()).responses?.[0];
+    if (payload?.error) return json({ error: '画像を読み取れませんでした。' }, 422);
+    const fullText = payload?.fullTextAnnotation?.text;
+    if (typeof fullText !== 'string' || !fullText.trim()) {
+      return json({ error: '文字を検出できませんでした。ピントを合わせて撮り直してください。' }, 422);
     }
-
-    const visionData = await visionRes.json();
-    const fullText: string = visionData.responses?.[0]?.fullTextAnnotation?.text ?? '';
-    console.log(`[ocr] Vision API success, extracted text length=${fullText.length}`);
-
-    if (!fullText) {
-      console.warn('[ocr] No text detected in image');
-      return NextResponse.json(
-        { error: 'テキストを検出できませんでした' },
-        { status: 422 },
-      );
-    }
-
     const result = parseBusinessCardText(fullText);
-    console.log('[ocr] parse result:', JSON.stringify(result));
-    return NextResponse.json(result);
+    if (!Object.keys(result).length) return json({ error: '名刺の項目を特定できませんでした。' }, 422);
+    return json(result);
   } catch (error) {
-    console.error('[ocr] unexpected error:', error);
-    return NextResponse.json(
-      { error: 'OCR処理中にエラーが発生しました', detail: String(error) },
-      { status: 500 },
-    );
+    if (error instanceof SyntaxError) return json({ error: '画像データを確認してください。' }, 400);
+    return json({ error: '読み取りサービスが応答しませんでした。時間をおいて再試行してください。' }, 503);
   }
-}
-
-interface OcrResult {
-  name?: string | null;
-  company?: string | null;
-  department?: string | null;
-  title?: string | null;
-  phone?: string | null;
-  email?: string | null;
-  address?: string | null;
-  website?: string | null;
 }
 
 function parseBusinessCardText(fullText: string): OcrResult {
+  const lines = fullText.normalize('NFKC').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const text = lines.join('\n');
   const result: OcrResult = {};
-  const lines = fullText
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const email = text.match(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/i);
+  const website = text.match(/(?:https?:\/\/|www\.)[a-z\d.-]+(?:[/?#][a-z\d._~:/?#%&=+@!$'()*,-]*)?/i);
+  if (email) result.email = email[0];
+  if (website) result.website = website[0].replace(/[.,)]+$/, '');
+  const phoneLine = lines.find((line) => /(?:TEL|電話|携帯|mobile)/i.test(line) && /\d/.test(line));
+  const phonePattern = /(?:\+81[\s()-]*)?0?\d{1,4}[\s().\-‐‑−ー]+\d{1,4}[\s).\-‐‑−ー]+\d{3,4}/;
+  const phone = phoneLine?.match(phonePattern) ?? phoneLine?.match(/0\d{9,10}/) ??
+    lines.filter((line) => !/fax/i.test(line)).map((line) => line.match(phonePattern)).find(Boolean);
+  if (phone) result.phone = phone[0];
 
-  // --- Email ---
-  const emailMatch = fullText.match(/[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/);
-  if (emailMatch) result.email = emailMatch[0];
-
-  // --- Website ---
-  const urlMatch = fullText.match(/https?:\/\/[^\s\u3000-\u9FFF、。]+|www\.[^\s\u3000-\u9FFF、。]+/);
-  if (urlMatch) result.website = urlMatch[0].replace(/[、。,]$/, '');
-
-  // --- Phone (Japanese format) ---
-  const phoneMatch = fullText.match(
-    /(?:Tel|TEL|電話|携帯|Mobile)?[\s:：]*([0-9０-９]{2,4}[-\-・ ][0-9０-９]{2,4}[-\-・ ][0-9０-９]{3,4})/,
-  );
-  if (phoneMatch) result.phone = phoneMatch[1].replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
-
-  // --- Address (postal code or prefecture name) ---
-  const addressLineIdx = lines.findIndex((l) =>
-    /〒?\d{3}-\d{4}/.test(l) ||
-    /(東京都|大阪府|京都府|北海道|神奈川県|愛知県|福岡県|.{2,3}県|.{2,3}市|.{2,3}区)/.test(l),
-  );
-  if (addressLineIdx !== -1) {
-    const nextLine = lines[addressLineIdx + 1];
-    result.address =
-      nextLine && !/[a-zA-Z@]/.test(nextLine) && nextLine.length < 50
-        ? `${lines[addressLineIdx]} ${nextLine}`.trim()
-        : lines[addressLineIdx];
+  const addressStart = lines.findIndex((line) => /〒\s*\d{3}|^\d{3}-\d{4}|東京都|北海道|(?:京都|大阪)府|.{2,3}県/.test(line));
+  const addressLines: string[] = [];
+  if (addressStart >= 0) {
+    addressLines.push(lines[addressStart]);
+    const next = lines[addressStart + 1];
+    if (next && (/^〒?\s*\d{3}-\d{4}$/.test(lines[addressStart]) || /^.{1,20}(?:市|区|町|丁目|ビル)/.test(next)) &&
+        !/@|(?:TEL|FAX|http|電話)/i.test(next)) addressLines.push(next);
+    result.address = addressLines.join(' ');
   }
-
-  // --- Build candidate lines (exclude already detected values) ---
-  const usedTexts = [result.email, result.website, result.phone].filter(Boolean) as string[];
-  const candidates = lines.filter((l) => {
-    if (usedTexts.some((v) => l.includes(v.slice(0, 6)))) return false;
-    if (/^(Tel|TEL|FAX|Fax|http|www|〒|\d{3}-\d{4}|[0-9]{2,4}[-・])/.test(l)) return false;
-    return true;
-  });
-
-  // --- Company ---
-  const companyRe = /株式会社|有限会社|合同会社|一般社団法人|公益財団法人|Co\.|Ltd\.|Inc\.|Corp\.|LLC/i;
-  const companyIdx = candidates.findIndex((l) => companyRe.test(l));
-  if (companyIdx !== -1) {
-    result.company = candidates[companyIdx];
-    candidates.splice(companyIdx, 1);
+  const candidates = lines.filter((line) => !addressLines.includes(line) &&
+    !/@|(?:https?:\/\/|www\.)|(?:TEL|FAX|電話|携帯|mobile)[\s:：.]*[+(\d]|^〒|^\+?\d/i.test(line));
+  function take(pattern: RegExp) {
+    const index = candidates.findIndex((line) => pattern.test(line));
+    if (index >= 0) return candidates.splice(index, 1)[0];
   }
-
-  // --- Department ---
-  const deptRe = /部$|局$|室$|課$|グループ$|チーム$|センター$|Division|Department/i;
-  const deptIdx = candidates.findIndex((l) => deptRe.test(l));
-  if (deptIdx !== -1) {
-    result.department = candidates[deptIdx];
-    candidates.splice(deptIdx, 1);
-  }
-
-  // --- Title ---
-  const titleRe =
-    /代表取締役|取締役|社長|副社長|専務|常務|部長|課長|係長|主任|マネージャー|リーダー|Director|Manager|President|CEO|CTO|CFO|COO|Engineer|エンジニア|営業|開発|Designer|デザイナー/i;
-  const titleIdx = candidates.findIndex((l) => titleRe.test(l));
-  if (titleIdx !== -1) {
-    result.title = candidates[titleIdx];
-    candidates.splice(titleIdx, 1);
-  }
-
-  // --- Name ---
-  // Prefer a short Japanese-character-only line, or a Western name pattern
-  const jaNameRe = /^[\u4E00-\u9FFF\u3040-\u309F\u30A0-\u30FF]{2,8}$/;
-  const enNameRe = /^[A-Z][a-z]+([\s\u00C0-\u024F][A-Z][a-z]+)+$/;
-  const nameIdx = candidates.findIndex((l) => jaNameRe.test(l) || enNameRe.test(l));
-  if (nameIdx !== -1) {
-    result.name = candidates[nameIdx];
-  } else if (candidates.length > 0) {
-    // Fall back to shortest remaining line (likely a name)
-    result.name = candidates.sort((a, b) => a.length - b.length)[0];
-  }
-
+  const company = take(/株式会社|有限会社|合同会社|一般社団法人|公益財団法人|\b(?:Co\.|Ltd\b|Inc\b|Corp\b|LLC\b)/i);
+  const department = take(/(?:部|局|室|課|グループ|チーム|センター)$|\b(?:Division|Department)\b/i);
+  const title = take(/代表取締役|取締役|社長|専務|常務|部長|課長|係長|主任|マネージャー|リーダー|Director|Manager|President|CEO|CTO|CFO|COO|Engineer|エンジニア|営業|開発|Designer|デザイナー/i);
+  const name = take(/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}々ー]{1,8}(?:\s+[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}々ー]{1,8})?$/u) ??
+    take(/^\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+)+$/u);
+  if (company) result.company = company;
+  if (department) result.department = department;
+  if (title) result.title = title;
+  if (name) result.name = name;
   return result;
 }

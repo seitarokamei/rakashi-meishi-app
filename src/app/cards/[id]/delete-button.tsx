@@ -28,15 +28,19 @@ export function DeleteCardButton({ card }: DeleteCardButtonProps) {
   const handleDelete = async () => {
     setDeleting(true);
     try {
+      await deleteBusinessCard(card.id, card.updated_at);
       if (card.image_url) {
-        await deleteCardImage(card.image_url);
+        try {
+          await deleteCardImage(card.image_url);
+        } catch {
+          toast.warning('名刺は削除しましたが、画像をストレージから削除できませんでした。');
+        }
       }
-      await deleteBusinessCard(card.id);
       toast.success('名刺を削除しました');
       router.push('/');
       router.refresh();
-    } catch {
-      toast.error('削除に失敗しました');
+    } catch (error) {
+      toast.error(error instanceof Error && error.message.startsWith('この名刺') ? error.message : '削除に失敗しました');
       setDeleting(false);
     }
   };
@@ -44,7 +48,7 @@ export function DeleteCardButton({ card }: DeleteCardButtonProps) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
-        className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-all h-8 px-3 bg-destructive text-white shadow-xs hover:bg-destructive/90"
+        className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-destructive hover:bg-red-50"
       >
         削除
       </DialogTrigger>

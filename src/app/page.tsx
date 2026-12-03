@@ -1,49 +1,45 @@
 import Link from 'next/link';
-import { Suspense } from 'react';
-import { Button } from '@/components/ui/button';
+import { Camera, ChevronLeft, ChevronRight, ContactRound } from 'lucide-react';
 import { CardList } from '@/components/card-list';
 import { SearchBar } from '@/components/search-bar';
-import { getBusinessCards } from '@/lib/supabase';
+import { getBusinessCardPage } from '@/lib/cards-server';
 
-interface PageProps {
-  searchParams: Promise<{ q?: string }>;
+const pageSize = 30;
+
+function listLink(query: string, page: number) {
+  const params = new URLSearchParams();
+  if (query) params.set('q', query);
+  if (page > 1) params.set('page', String(page));
+  return params.size ? '/?' + params : '/';
 }
 
-async function CardListSection({ query }: { query?: string }) {
-  const cards = await getBusinessCards(query);
-  return (
-    <div>
-      <p className="text-sm text-muted-foreground mb-4">
-        {query ? `"${query}" の検索結果: ${cards.length}件` : `${cards.length}件の名刺`}
-      </p>
-      <CardList cards={cards} />
+export default async function HomePage({ searchParams }: {
+  searchParams: Promise<{ q?: string; page?: string }>;
+}) {
+  const params = await searchParams;
+  const query = typeof params.q === 'string' ? params.q.trim().slice(0, 200) : '';
+  const n = Number(params.page);
+  const page = Number.isSafeInteger(n) && n > 0 && n < 1_000_000 ? n : 1;
+  const { cards, count } = await getBusinessCardPage(query, page, pageSize);
+  const pages = Math.ceil(count / pageSize);
+  const outside = page > 1 && !cards.length;
+  return <div className="directory">
+    <div className="page-heading">
+      <div><h1>共有名刺帳</h1><p>登録した名刺から、連絡先を探せます。</p></div>
+      <Link href="/cards/new" className="action-primary"><Camera size={20} aria-hidden />名刺を登録</Link>
     </div>
-  );
-}
-
-export default async function HomePage({ searchParams }: PageProps) {
-  const { q } = await searchParams;
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold">名刺一覧</h1>
-        <Link href="/cards/new">
-          <Button>＋ 新規登録</Button>
-        </Link>
+    <SearchBar key={query} query={query} />
+    <section aria-label="名刺一覧" className="directory-panel">
+      <div className="panel-heading">
+        <div className="panel-title"><ContactRound size={19} aria-hidden /><h2>{query ? '検索結果' : 'すべての名刺'}</h2><span className="count">{count.toLocaleString('ja-JP')} 件</span></div>
+        {cards.length > 0 && <span className="order-note">登録日が新しい順</span>}
       </div>
-
-      <Suspense fallback={null}>
-        <SearchBar />
-      </Suspense>
-
-      <Suspense
-        fallback={
-          <div className="text-center py-16 text-muted-foreground">読み込み中...</div>
-        }
-      >
-        <CardListSection query={q} />
-      </Suspense>
-    </div>
-  );
+      {outside ? <div className="empty-state"><p>このページには名刺がありません。</p><Link href={listLink(query, 1)}>最初のページへ</Link></div> : <CardList cards={cards} searching={Boolean(query)} />}
+      {pages > 1 && !outside && <nav aria-label="名刺のページ" className="pagination">
+        {page > 1 ? <Link href={listLink(query, page - 1)}><ChevronLeft size={18} />前へ</Link> : <span />}
+        <span>{page} / {pages}</span>
+        {page < pages ? <Link href={listLink(query, page + 1)}>次へ<ChevronRight size={18} /></Link> : <span />}
+      </nav>}
+    </section>
+  </div>;
 }

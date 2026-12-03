@@ -1,69 +1,24 @@
 import Link from 'next/link';
-import Image from 'next/image';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { BusinessCard } from '@/lib/types';
+import { ChevronRight, ContactRound, Search } from 'lucide-react';
+import type { BusinessCard } from '@/lib/types';
 
-interface CardListProps {
-  cards: BusinessCard[];
-}
-
-export function CardList({ cards }: CardListProps) {
-  if (cards.length === 0) {
-    return (
-      <div className="text-center py-16 text-muted-foreground">
-        <div className="text-5xl mb-4">📇</div>
-        <p className="text-lg">名刺が見つかりません</p>
-        <p className="text-sm mt-1">右上の「新規登録」から名刺を追加してください</p>
-      </div>
-    );
+export function CardList({ cards, searching }: { cards: BusinessCard[]; searching: boolean }) {
+  if (!cards.length) {
+    const Icon = searching ? Search : ContactRound;
+    return <div className="empty-state">
+      <span className="empty-icon"><Icon size={32} strokeWidth={1.6} aria-hidden /></span>
+      <h3>{searching ? '該当する名刺がありません' : '最初の名刺を登録しましょう'}</h3>
+      <p>{searching ? '氏名や会社名の一部でも検索できます。' : '名刺を撮影すると、氏名や連絡先を読み取ります。'}</p>
+      <Link className="subtle-link" href={searching ? '/' : '/cards/new'}>{searching ? 'すべての名刺を表示' : '名刺を登録'}</Link>
+    </div>;
   }
-
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-      {cards.map((card) => (
-        <Link key={card.id} href={`/cards/${card.id}`}>
-          <Card className="h-full hover:shadow-md transition-shadow cursor-pointer">
-            {card.image_url && (
-              <div className="relative w-full h-32 overflow-hidden rounded-t-lg border-b">
-                <Image
-                  src={card.image_url}
-                  alt={`${card.name}の名刺`}
-                  fill
-                  className="object-cover"
-                />
-              </div>
-            )}
-            <CardHeader className="pb-2">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h3 className="font-semibold text-base leading-tight">{card.name}</h3>
-                  {card.title && (
-                    <Badge variant="secondary" className="mt-1 text-xs">
-                      {card.title}
-                    </Badge>
-                  )}
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-1 text-sm text-muted-foreground">
-              {card.company && (
-                <p className="font-medium text-foreground truncate">{card.company}</p>
-              )}
-              {card.department && <p className="truncate">{card.department}</p>}
-              {card.email && (
-                <p className="truncate text-xs">✉ {card.email}</p>
-              )}
-              {card.phone && (
-                <p className="text-xs">📞 {card.phone}</p>
-              )}
-              <p className="text-xs pt-1 text-muted-foreground/60">
-                {new Date(card.created_at).toLocaleDateString('ja-JP')} 登録
-              </p>
-            </CardContent>
-          </Card>
-        </Link>
-      ))}
-    </div>
-  );
+  return <ul className="contact-list">
+    {cards.map((card) => <li key={card.id}>
+      <Link className="contact-row" href={'/cards/' + card.id} prefetch={false}>
+        <span className="initial" aria-hidden>{Array.from(card.name.trim())[0] || '名'}</span>
+        <div className="contact-summary"><strong>{card.name}</strong><span>{[card.company, card.department, card.title].filter(Boolean).join(' · ') || card.email || card.phone || '所属未登録'}</span></div>
+        <span className="row-email">{card.email}</span><ChevronRight size={17} aria-hidden />
+      </Link>
+    </li>)}
+  </ul>;
 }
