@@ -1,8 +1,10 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { ContactRound, Mail } from 'lucide-react';
+import { Mail } from 'lucide-react';
+import symbol from '@/assets/rakashi-symbol.png';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -67,9 +69,9 @@ export function LoginForm({ googleEnabled, initialError }: { googleEnabled: bool
 
   return (
     <section className="mx-auto my-4 w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:my-10 sm:p-9">
-      <div className="mb-5 inline-flex size-12 items-center justify-center rounded-2xl bg-teal-50 text-teal-800">
-        {sent ? <Mail aria-hidden size={24} /> : <ContactRound aria-hidden size={25} />}
-      </div>
+      {sent
+        ? <div className="mb-5 inline-flex size-12 items-center justify-center rounded-2xl bg-teal-50 text-teal-800"><Mail aria-hidden size={24} /></div>
+        : <Image src={symbol} alt="" className="mb-5 h-auto w-14" loading="eager" unoptimized />}
       <h1 className="text-2xl font-bold tracking-tight text-slate-950">{sent ? 'メールをご確認ください' : '名刺管理にログイン'}</h1>
       {sent ? (
         <div className="mt-4 space-y-5">

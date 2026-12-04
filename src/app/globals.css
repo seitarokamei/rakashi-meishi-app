@@ -39,9 +39,9 @@
 .app-header { background: #102d32; color: white; padding-top: env(safe-area-inset-top); }
 .app-header-inner, .app-main { max-width: 68rem; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 2.75rem); }
 .app-header-inner { min-height: 4.3rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-.brand, .account-tools, .signout, .brand-mark, .action-primary, .panel-title, .edit-link, .back-link { display: inline-flex; align-items: center; }
-.brand { gap: .65rem; font-size: 1.23rem; font-weight: 750; letter-spacing: -.035em; white-space: nowrap; }
-.brand-mark { background: #a1efcb; color: #103b36; border-radius: .6rem; width: 2.2rem; height: 2.2rem; justify-content: center; }
+.brand, .account-tools, .signout, .action-primary, .panel-title, .edit-link, .back-link { display: inline-flex; align-items: center; }
+.brand { gap: .65rem; white-space: nowrap; }
+.brand-logo { width: clamp(7.25rem, 20vw, 8.5rem); height: auto; }
 .brand-divider { width: 1px; height: 1.05rem; background: #52716f; margin-inline: .12rem; }
 .brand-product { font-size: .95rem; font-weight: 600; letter-spacing: .08em; }
 .account-tools { gap: 1rem; font-size: .875rem; }
