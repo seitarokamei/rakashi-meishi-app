@@ -16,8 +16,10 @@ import { createBusinessCard, updateBusinessCard, uploadCardImage } from '@/lib/s
 import type { BusinessCard, BusinessCardInsert, OcrResult } from '@/lib/types';
 
 const fields = [
-  { key: 'name', label: '氏名', type: 'text' },
   { key: 'company', label: '会社名', type: 'text' },
+  { key: 'name', label: '氏名', type: 'text' },
+  { key: 'company_kana', label: '会社名のふりがな', type: 'text' },
+  { key: 'name_kana', label: '氏名のふりがな', type: 'text' },
   { key: 'email', label: 'メールアドレス', type: 'email' },
   { key: 'phone', label: '電話番号', type: 'tel' },
   { key: 'department', label: '部署', type: 'text' },
@@ -29,7 +31,9 @@ const fields = [
 function initialForm(card?: BusinessCard): BusinessCardInsert {
   return {
     name: card?.name ?? '',
+    name_kana: card?.name_kana ?? null,
     company: card?.company ?? null,
+    company_kana: card?.company_kana ?? null,
     department: card?.department ?? null,
     title: card?.title ?? null,
     email: card?.email ?? null,
@@ -91,7 +95,8 @@ export function CardForm({ card }: { card?: BusinessCard }) {
         }
         storedPath = uploaded.current.path;
       }
-      const payload = { ...form, name: form.name.trim(), image_url: storedPath };
+      const payload = { ...form, name: form.name.trim(), name_kana: form.name_kana?.trim() || null,
+        company_kana: form.company ? form.company_kana?.trim() || null : null, image_url: storedPath };
       // Retrying this form after a lost response must resolve to the same record.
       if (!card) newId.current ??= crypto.randomUUID();
       const saved = card
@@ -138,6 +143,7 @@ export function CardForm({ card }: { card?: BusinessCard }) {
                   {label}{key === 'name' && <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] text-teal-800">必須</span>}
                 </Label>
                 <Input id={key} name={key} type={type} required={key === 'name'} value={form[key] ?? ''}
+                  placeholder={key.endsWith('_kana') ? '空欄なら自動で読みを判定' : undefined}
                   autoCapitalize={key === 'email' || key === 'website' ? 'none' : undefined}
                   inputMode={key === 'website' ? 'url' : undefined}
                   onChange={(event) => change(key, event.target.value)}

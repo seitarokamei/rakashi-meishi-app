@@ -1,7 +1,9 @@
 export interface BusinessCard {
   id: string;
   name: string;
+  name_kana: string | null;
   company: string | null;
+  company_kana: string | null;
   department: string | null;
   title: string | null;
   phone: string | null;
@@ -14,12 +16,17 @@ export interface BusinessCard {
   updated_at: string;
 }
 
+export type CardIndexEntry = Pick<BusinessCard, 'id' | 'name' | 'company' | 'name_kana' | 'company_kana'>;
+export type DirectoryCard = CardIndexEntry & Pick<BusinessCard, 'department' | 'title' | 'email' | 'phone' | 'address'>;
+
 export type BusinessCardInsert = Omit<BusinessCard, 'id' | 'created_at' | 'updated_at'>;
 export type BusinessCardUpdate = Partial<BusinessCardInsert>;
 
 export interface OcrResult {
   name?: string;
   company?: string;
+  name_kana?: string;
+  company_kana?: string;
   department?: string;
   title?: string;
   phone?: string;

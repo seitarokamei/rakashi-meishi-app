@@ -1,18 +1,27 @@
 import { createSupabaseServerClient } from './supabase-server';
-import type { BusinessCard } from './types';
+import { addDirectoryReadings } from './card-readings-server';
+import type { BusinessCard, DirectoryCard } from './types';
 
-export async function getBusinessCardPage(query: string, page: number, pageSize: number) {
+export async function getDirectoryCards(): Promise<DirectoryCard[]> {
   const client = await createSupabaseServerClient();
-  const start = (page - 1) * pageSize;
-  const term = query.trim();
-  const request = term
-    ? client.rpc('search_meishi_cards', { search_term: term }, { count: 'exact' })
-    : client.from('business_cards').select('*', { count: 'exact' });
-  const { data, count, error } = await request.order('created_at', { ascending: false })
-    .order('id').range(start, start + pageSize - 1);
-  if (error?.code === 'PGRST103' && start > 0) return { cards: [] as BusinessCard[], count: count ?? 0 };
-  if (error) throw error;
-  return { cards: (data || []) as BusinessCard[], count: count ?? 0 };
+  const rows: DirectoryCard[] = [];
+  let after: string | undefined;
+  // A UUID cursor works even if PostgREST is configured to return fewer rows than requested.
+  for (;;) {
+    let query = client.from('business_cards')
+      .select('id,name,company,name_kana,company_kana,email,phone,title,address,department', after ? {} : { count: 'exact' })
+      .order('id').limit(500);
+    if (after) query = query.gt('id', after);
+    const { data, error, count } = await query;
+    if (error) throw error;
+    if (!data.length) break;
+    rows.push(...data);
+    // The first response can establish that the entire list fits on one page.
+    // Beyond it, read to exhaustion: another member may have added or deleted a card.
+    if (!after && count === data.length) break;
+    after = data[data.length - 1].id;
+  }
+  return addDirectoryReadings(rows);
 }
 
 export async function getBusinessCard(id: string): Promise<BusinessCard | null> {
